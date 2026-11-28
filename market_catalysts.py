@@ -378,9 +378,71 @@ def fed_expectation(day):
         return current,delta,move,symbol,str(quoted)
     except Exception: return None
 
+@st.cache_data(ttl=300)
+def weekend_market():
+    # Public Hyperliquid HIP-3 market data, no wallet or API key.
+    from urllib.request import Request, urlopen
+    def info(payload):
+        req=Request("https://api.hyperliquid.xyz/info",data=json.dumps(payload).encode(),headers={"Content-Type":"application/json","User-Agent":"ShareSniper/1.0"})
+        with urlopen(req,timeout=12) as response:
+            return json.load(response)
+    result=[]
+    errors=[]
+    try:
+        meta,contexts=info({"type":"metaAndAssetCtxs","dex":"xyz"})
+        for asset,ctx in zip(meta["universe"],contexts):
+            name=asset["name"]
+            ticker=name.split(":")[-1]
+            if ticker not in TICKERS or asset.get("isDelisted"): continue
+            try:
+                price=float(ctx["markPx"])
+                volume=float(ctx["dayNtlVlm"])
+                oi=float(ctx["openInterest"])*price
+                funding=float(ctx["funding"])*100
+                previous=float(ctx["prevDayPx"])
+                result.append({"ticker":ticker,"contract":name,"price":price,"volume":volume,"oi":oi,"funding":funding,"day_change":100*(price/previous-1) if previous>0 else None})
+            except (KeyError,ValueError,TypeError,ZeroDivisionError): continue
+    except Exception as exc:
+        errors.append(type(exc).__name__)
+    return result,errors,datetime.now(UK).isoformat()
+
+@st.cache_data(ttl=900)
+def regular_reference(ticker):
+    try:
+        hist=yf.Ticker(ticker).history(period="10d",auto_adjust=False)
+        now=datetime.now(NY)
+        hist=hist[hist.index.date<now.date()]
+        if hist.empty: return None
+        return float(hist["Close"].iloc[-1]),str(hist.index[-1].date())
+    except Exception: return None
+
+def render_weekend_market():
+    st.markdown("### Weekend and overnight market intelligence")
+    st.caption("Hyperliquid stock-linked contracts trade separately from actual shares, including weekends. Compare their prices with the last completed US share session to spot early signs of buying or selling pressure.")
+    markets,errors,stamp=weekend_market()
+    if not markets:
+        st.warning("Hyperliquid prices unavailable or no matching contracts returned. No prices have been estimated.")
+        return
+    rows=[]
+    for m in markets:
+        ref=regular_reference(m["ticker"])
+        gap=100*(m["price"]/ref[0]-1) if ref and ref[0]>0 else None
+        rows.append({"Share":m["ticker"],"Contract price ($)":round(m["price"],2),"Previous share close ($)":round(ref[0],2) if ref else None,"Close date":ref[1] if ref else "Unavailable","Difference %":round(gap,2) if gap is not None else None,"24h volume ($m)":round(m["volume"]/1e6,2),"Open positions ($m)":round(m["oi"]/1e6,2),"Hourly funding %":round(m["funding"],5),"24h change %":round(m["day_change"],2) if m["day_change"] is not None else None})
+    df=pd.DataFrame(rows).sort_values("Difference %",na_position="last")
+    st.dataframe(df,hide_index=True,use_container_width=True)
+    gaps=df.dropna(subset=["Difference %"])
+    if not gaps.empty:
+        weak=gaps[gaps["Difference %"]<=-1]
+        strong=gaps[gaps["Difference %"]>=1]
+        st.write(f"**Early sentiment:** {len(weak)} shares at least 1% below their previous close; {len(strong)} at least 1% above.")
+        if len(weak): st.write("Largest discounts: "+", ".join(f"{x['Share']} ({x['Difference %']:+.2f}%)" for _,x in weak.head(3).iterrows()))
+    st.caption("Snapshot: "+stamp+" · Mark prices, not executable share prices. Open positions measure outstanding contract exposure, not net short or long sentiment. Funding is a payment rate between traders, not a prediction. Profitability-group positioning and predictive accuracy are not yet available.")
+    st.markdown("[Hyperliquid exchange](https://app.hyperliquid.xyz/) · [Hyperdash analytics](https://hyperdash.com/markets)")
+
 def render_catalysts():
     st.subheader("Market intelligence · Upcoming catalysts")
     st.caption("Automatic calendar and earnings estimates · UK time · What could make shares rise or fall. These are possibilities, not guarantees.")
+    render_weekend_market()
     rows,errors=collect()
     if errors:
         st.caption("Some macro feeds are unavailable; earnings and seasonal events remain independent. Coverage is incomplete.")
