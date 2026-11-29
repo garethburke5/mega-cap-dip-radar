@@ -30,7 +30,7 @@ def assess(title, country=""):
         return (BANKS if uk else TECH + ", " + BANKS, "High", "If inflation is lower than expected, technology shares could rise as investors expect lower interest rates. Bank shares could move either way.", "If inflation is higher than expected, technology shares could fall as interest rate cuts become less likely. Banks may earn more interest but face more unpaid loans.")
     if any(k in t for k in ("rate","fomc","powell","monetary","fed chair","bailey")):
         return (BANKS if uk else TECH + ", " + BANKS, "Very high", "If the central bank cuts rates or signals earlier cuts than expected, technology shares could rise. Banks may earn less from lending.", "If rates stay higher for longer than expected, technology shares could fall. Banks may earn more from lending, but borrowers could struggle to repay.")
-    if any(k in t for k in ("employment","payroll","jobless","jolts","unemployment","adp","gdp","pmi","retail sales")):
+    if any(k in t for k in ("average hourly earnings","employment","payroll","jobless","jolts","unemployment","adp","gdp","pmi","retail sales")):
         return (BANKS if uk else TECH + ", " + BANKS, "High", "Steady economic growth and falling inflation could encourage investors to buy shares.", "Signs of rising inflation or a weakening economy could cause shares to fall.")
     return (BANKS if uk else "US watchlist", "High", "Better news than investors expect could push shares higher.", "Worse news than expected could cause shares to fall.")
 
@@ -155,6 +155,11 @@ def headlines():
             continue
     return out
 
+def is_company_earnings(event):
+    return (event["Status"].startswith("Estimated earnings date")
+            and event["Event"].split()[0] in TICKERS
+            and event["Event"].endswith(" earnings"))
+
 def numeric(value):
     try:
         return float(str(value).strip().replace("%","").replace(",",""))
@@ -219,7 +224,7 @@ def historical_event(event,ticker):
     title=event["Event"].lower()
     cutoff=datetime.now(UK).date()
     positions=[]
-    if "earnings" in title:
+    if is_company_earnings(event):
         company=event["Event"].split()[0]
         for d,hour in earnings_dates(company):
             if d>=cutoff: continue
@@ -256,7 +261,7 @@ def historical_event(event,ticker):
 def directional_view(event):
     title=event["Event"].lower()
     ticker="BARC.L" if "gbp" in title or "uk " in title else "QQQ"
-    if "earnings" in title: ticker=event["Event"].split()[0]
+    if is_company_earnings(event): ticker=event["Event"].split()[0]
     values,basis=historical_event(event,ticker)
     score=0
     reasons=[]
@@ -335,7 +340,7 @@ def market_summary(events):
         reasons.append(f"US ten-year bond yield: {y['last']:.2f}%, change {y['change']:+.2f} percentage points over five sessions.")
     first=min((e["Date"] for e in events),default="")
     for e in events:
-        if e["Date"]!=first or "earnings" in e["Event"].lower(): continue
+        if e["Date"]!=first or is_company_earnings(e): continue
         view,_,reason=directional_view(e)
         if view=="Lean towards falling prices": score-=1
         elif view=="Lean towards rising prices": score+=1
@@ -472,8 +477,8 @@ def render_catalysts():
             with st.container():
                 st.markdown("**"+event["Date"]+" · "+event["UK time"]+" — "+event["Event"]+"**")
                 st.caption(event["Impact"]+" impact · "+event["Shares"]+" · "+event["Status"])
-                if "earnings" in event["Event"].lower() and event["Forecast"]:
-                    st.write("Expected earnings per share: "+str(round(float(event["Forecast"]),2)) if numeric(event["Forecast"]) is not None else "Expected earnings per share: "+event["Forecast"])
+                if is_company_earnings(event) and event["Forecast"]:
+                    st.write("Expected earnings per share: "+str(round(numeric(event["Forecast"]),2)) if numeric(event["Forecast"]) is not None else "Expected earnings per share: "+event["Forecast"])
                 elif event["Forecast"] or event["Previous"]:
                     st.write("Forecast: "+(event["Forecast"] or "Unavailable")+" | Previous: "+(event["Previous"] or "Unavailable"))
                 if any(k in event["Event"].lower() for k in ("federal funds rate","federal reserve interest rate decision")):
