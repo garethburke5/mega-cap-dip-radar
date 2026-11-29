@@ -320,36 +320,64 @@ def market_context():
 def market_summary(events):
     data=market_context()
     q=data.get("QQQ")
-    if not q:
-        st.caption("Current market prices unavailable.")
+    today=datetime.now(NY).date()
+    session=today
+    if datetime.now(NY).hour>=16: session+=timedelta(days=1)
+    while session.weekday()>=5: session+=timedelta(days=1)
+    st.markdown("**US technology market — "+str(session)+" (next/current session)**")
+    if not q or (today-date.fromisoformat(q["date"])).days>4:
+        st.warning("Recent market prices unavailable. No combined forecast issued.")
         return
-    score=0
-    reasons=[]
-    if q["week"]>1: score+=1
-    elif q["week"]<-1: score-=1
-    reasons.append(f"Nasdaq-100 tracker moved {q['week']:+.1f}% over five sessions and {q['month']:+.1f}% over twenty sessions.")
+    signals=[]
+    def add(label,score,detail):
+        signals.append((label,score,detail))
+    add("Recent market movement",1 if q["week"]>1 else -1 if q["week"]<-1 else 0,
+        f"Nasdaq-100: {q['week']:+.1f}% over five sessions.")
+    add("Underlying trend",1 if q["month"]>3 else -1 if q["month"]<-3 else 0,
+        f"Nasdaq-100: {q['month']:+.1f}% over twenty sessions.")
     v=data.get("^VIX")
-    if v:
-        if v["change"]>2: score-=1
-        elif v["change"]<-2: score+=1
-        reasons.append(f"Market fear index: {v['last']:.1f}, change {v['change']:+.1f} points over five sessions.")
+    if v and v["date"]==q["date"]:
+        add("Investor fear",1 if v["change"]<-2 else -1 if v["change"]>2 else 0,
+            f"Fear index {v['last']:.1f}, five-session change {v['change']:+.1f} points.")
     y=data.get("^TNX")
-    if y:
-        if y["change"]>.10: score-=1
-        elif y["change"]<-.10: score+=1
-        reasons.append(f"US ten-year bond yield: {y['last']:.2f}%, change {y['change']:+.2f} percentage points over five sessions.")
-    first=min((e["Date"] for e in events),default="")
+    if y and y["date"]==q["date"]:
+        add("US borrowing costs",1 if y["change"]<-.10 else -1 if y["change"]>.10 else 0,
+            f"Ten-year yield {y['last']:.2f}%, five-session change {y['change']:+.2f} percentage points.")
+    event_scores=[]
     for e in events:
-        if e["Date"]!=first or is_company_earnings(e): continue
+        if e["Date"]!=str(session) or is_company_earnings(e) or "gbp" in e["Event"].lower() or "uk " in e["Event"].lower(): continue
         view,_,reason=directional_view(e)
-        if view=="Lean towards falling prices": score-=1
-        elif view=="Lean towards rising prices": score+=1
-        else: continue
-        reasons.append(e["Event"]+": "+reason)
-    view="Lean towards a rise" if score>0 else "Lean towards a fall" if score<0 else "Mixed evidence — no clear direction"
-    st.markdown("**US technology market — next session: "+view+"**")
-    st.write(" ".join(reasons))
-    st.caption("Prices through "+q["date"]+". Experimental trend and event model; not calibrated probabilities or a validated trading signal.")
+        if view=="No clear advantage":
+            st.caption(e["Event"]+": "+reason)
+            continue
+        event_scores.append(1 if view=="Lean towards rising prices" else -1)
+        add(e["Event"],0,reason)
+    if event_scores:
+        add("Combined scheduled-event contribution",max(-1,min(1,sum(event_scores))),"Historical and calendar evidence counted once as a group.")
+    markets,_,stamp=weekend_market()
+    gaps=[]
+    for m in markets:
+        if m["ticker"] not in TECH.split(", ") or m["volume"]<1000000: continue
+        ref=regular_reference(m["ticker"])
+        if ref and ref[1]==q["date"] and ref[0]>0:
+            gaps.append(100*(m["price"]/ref[0]-1))
+    if len(gaps)>=3:
+        median=float(pd.Series(gaps).median())
+        add("Overnight contract prices",1 if median>=1 else -1 if median<=-1 else 0,
+            f"Median difference from last share close: {median:+.2f}% across {len(gaps)} technology contracts. Separate market, not actual shares.")
+    else:
+        st.caption("Overnight evidence insufficient for a market-wide signal.")
+    score=sum(x[1] for x in signals)
+    positive=any(x[1]>0 for x in signals)
+    negative=any(x[1]<0 for x in signals)
+    view="Mixed — no clear direction" if score==0 else "Slight upward bias" if score>0 else "Slight downward bias"
+    st.markdown("**Overall forecast: "+view+"**")
+    st.caption("Low confidence — experimental, unvalidated scoring; not a probability.")
+    if positive and negative:
+        st.write("Indicators disagree. The overall forecast balances the competing evidence rather than issuing separate predictions.")
+    for label,weight,detail in signals:
+        st.write(label+": "+detail+(" Supports a rise." if weight>0 else " Supports a fall." if weight<0 else ""))
+    st.caption("Market prices through "+q["date"]+". Overnight snapshot "+stamp+". Equal-weight heuristic; scheduled events capped at one point to avoid double counting. Exchange holidays are not fully modelled.")
 
 @st.cache_data(ttl=1800)
 def fed_expectation(day):
@@ -460,19 +488,11 @@ def render_catalysts():
         signals=[]
         for e in upcoming:
             view,confidence,reason=directional_view(e)
-            signals.append({"Date":e["Date"],"Event":e["Event"],"View":view,"Evidence":reason})
+            signals.append({"Date":e["Date"],"Event":e["Event"],"Event evidence":view,"Evidence":reason})
         if signals:
             st.dataframe(pd.DataFrame(signals),hide_index=True,use_container_width=True)
-            first=signals[0]["Date"]
-            active=[x for x in signals if x["Date"]==first and x["View"]!="No clear advantage"]
-            views=set(x["View"] for x in active)
-            if len(views)==1:
-                st.markdown("**Next scheduled event day ("+first+"): "+next(iter(views))+"**")
-                st.caption("Event-based view only; not a full market forecast.")
-            else:
-                st.markdown("**Next scheduled event day: no consistent directional signal**")
-            missing=sum(x["View"]=="No clear advantage" for x in signals)
-            st.caption(str(missing)+" of "+str(len(signals))+" upcoming events have no established directional edge. Missing forecasts limit the outlook.")
+            missing=sum(x["Event evidence"]=="No clear advantage" for x in signals)
+            st.caption("Event evidence only, not separate daily forecasts. "+str(missing)+" of "+str(len(signals))+" events have no established directional edge; this may reflect missing data or mixed historical results.")
         for event in rows:
             with st.container():
                 st.markdown("**"+event["Date"]+" · "+event["UK time"]+" — "+event["Event"]+"**")
@@ -493,7 +513,7 @@ def render_catalysts():
                 prediction, bias, basis = outlook(event)
                 if event["Forecast"]: st.markdown("**Expected outcome:** "+prediction)
                 view, confidence, reasoning = directional_view(event)
-                st.markdown("**Share Sniper view: "+view+"**")
+                st.markdown("**Event evidence (not a daily forecast): "+view+"**")
                 st.write(reasoning)
                 st.caption(confidence+" · Rule-based estimate, not a measured probability.")
                 with st.expander("What could change this view"):
