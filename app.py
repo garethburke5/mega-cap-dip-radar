@@ -27,3 +27,7 @@ if "market_catalysts" in sys.modules:
     importlib.reload(sys.modules["market_catalysts"])
 
 exec(compile(source, "share_sniper_core.py", "exec"), globals(), globals())
+
+# Evidence dashboard, after existing page configuration and radar.
+from market_intelligence import render_intelligence
+render_intelligence()
