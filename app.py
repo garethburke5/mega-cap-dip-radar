@@ -32,5 +32,6 @@ exec(compile(source, "share_sniper_core.py", "exec"), globals(), globals())
 from market_intelligence import render_intelligence
 render_intelligence()
 
-from rsi_rebound import render_rsi
-render_rsi()
+import rsi_rebound
+importlib.reload(rsi_rebound)
+rsi_rebound.render_rsi()
