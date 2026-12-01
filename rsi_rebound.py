@@ -32,7 +32,9 @@ def test(d, threshold, cost):
             entry=i+1; price=d.Open.iloc[entry]
             j=entry
             while j<len(d)-1 and not d.Close.iloc[j]>d.SMA5.iloc[j]: j+=1
-            if j>=len(d)-1: break
+            if j>=len(d)-1:
+                # Open trade is not a completed result; report separately in UI.
+                break
             end=j+1
             ret=100*(d.Open.iloc[end]/price-1)-cost
             row={"Signal":str(d.index[i].date()),"Entry":str(d.index[entry].date()),"Exit":str(d.index[end].date()),"Return %":ret,"Days":end-entry,"Worst excursion %":100*(d.Low.iloc[entry:end].min()/price-1)}
@@ -61,6 +63,8 @@ def render_rsi():
     st.caption("Separate from rock-bottom strategy. Daily confirmed RSI(2), not RSI(14) or composite ConnorsRSI. Above 200-day average and RSI below 10 qualifies; below 5 is more extreme. Latest completed prior-date bar only.")
     threshold=st.radio("Entry threshold",[10,5,2],horizontal=True,key="rsi_threshold")
     cost=st.number_input("Assumed round-trip cost (%)",min_value=0.0,max_value=5.0,value=0.30,step=0.05,key="rsi_cost")
+    st.markdown("[Published Connors RSI(2) rules — StockCharts](https://chartschool.stockcharts.com/table-of-contents/trading-strategies-and-models/trading-strategies/rsi-2)")
+    st.caption("Execution variant: next-session open for both entry and exit, rather than assuming a fill at the signal close. No fixed profit target in the published baseline.")
     with st.spinner("Calculating ten-year stock histories"):
         with ThreadPoolExecutor(max_workers=5) as pool: results=list(pool.map(load,TICKERS))
     rows=[]; details={}
@@ -74,12 +78,12 @@ def render_rsi():
         label="QUALIFIES - inspect news" if active else ("Below long-term trend" if s.Close<=s.SMA200 else "No entry signal")
         if not valid or age>4: label="Stale or incomplete data"
         b=test(d,threshold,cost); details[t]=b
-        row={"Share":t,"As of":str(d.index[-1].date()),"Close":round(s.Close,2),"RSI(2)":round(s.RSI,2),"200-day average":round(s.SMA200,2),"Setup":label,"Trades":len(b)}
+        row={"Share":t,"As of":str(d.index[-1].date()),"Adjusted close (GBp for BARC.L; USD otherwise)":round(s.Close,2),"RSI(2)":round(s.RSI,2),"200-day average":round(s.SMA200,2),"5-day average":round(s.SMA5,2),"Setup":label,"Trades":len(b)}
         if len(b):
-            r=b["Return %"]; row.update({"Win %":round(100*(r>0).mean(),1),"Mean net %":round(r.mean(),2),"Worst trade %":round(r.min(),2),"Median days":float(b.Days.median()),"3% in 10d %":round(100*b["3% in 10d"].mean(),1)})
+            r=b["Return %"]; row.update({"Win %":round(100*(r>0).mean(),1),"Profit factor":round(r[r>0].sum()/(-r[r<0].sum()),2) if (r<0).any() else None,"Mean net %":round(r.mean(),2),"Worst trade %":round(r.min(),2),"Median days":float(b.Days.median()),"3% in 10d %":round(100*b["3% in 10d"].mean(),1)})
         rows.append(row)
     st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
-    st.caption("Backtest: confirmed close signal, next open entry; first close above five-day average, next open exit. Non-overlapping trades per share. Adjusted historical prices; cost assumption excludes FX movements and taxes. Target-hit statistics measure subsequent highs independently of the original exit; not realised returns. No stop-loss in baseline, so losses can be large. Current watchlist introduces selection bias.")
+    st.caption("Backtest: confirmed close signal, next open entry; first close above five-day average, next open exit. Non-overlapping trades per share. Adjusted historical prices; cost assumption excludes FX movements and taxes. Target-hit statistics measure subsequent highs independently of the original exit; not realised returns. Incomplete final trades are excluded from completed-trade statistics. No stop-loss in baseline, so losses can be large. Current watchlist introduces selection bias.")
     if details:
         t=st.selectbox("Inspect historical trades",list(details),key="rsi_detail")
         b=details[t]
