@@ -75,14 +75,25 @@ def render_rsi():
         age=(pd.Timestamp.now(tz="UTC").date()-d.index[-1].date()).days
         valid=pd.notna(s.RSI) and pd.notna(s.SMA200)
         active=valid and s.Close>s.SMA200 and s.RSI<threshold
-        label="QUALIFIES - inspect news" if active else ("Below long-term trend" if s.Close<=s.SMA200 else "No entry signal")
-        if not valid or age>4: label="Stale or incomplete data"
+        label="GREEN — Buying setup" if active else ("RED — Below long-term trend" if s.Close<=s.SMA200 else ("AMBER — Approaching setup" if s.RSI<20 else "RED — No setup"))
+        if not valid or age>4: label="GREY — Stale or incomplete data"
         b=test(d,threshold,cost); details[t]=b
         row={"Share":t,"As of":str(d.index[-1].date()),"Adjusted close (GBp for BARC.L; USD otherwise)":round(s.Close,2),"RSI(2)":round(s.RSI,2),"200-day average":round(s.SMA200,2),"5-day average":round(s.SMA5,2),"Setup":label,"Trades":len(b)}
         if len(b):
             r=b["Return %"]; row.update({"Win %":round(100*(r>0).mean(),1),"Profit factor":round(r[r>0].sum()/(-r[r<0].sum()),2) if (r<0).any() else None,"Mean net %":round(r.mean(),2),"Worst trade %":round(r.min(),2),"Median days":float(b.Days.median()),"3% in 10d %":round(100*b["3% in 10d"].mean(),1)})
         rows.append(row)
-    st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    st.markdown("🟢 **Green:** qualifying setup · 🟠 **Amber:** approaching setup · 🔴 **Red:** no setup · ⚪ **Grey:** unavailable or stale data")
+    st.caption(f"Selected entry threshold: RSI below {threshold} (score, not percentage). Amber means RSI below 20 but not below the selected threshold, and price above its 200-day average. Amber is a custom early warning, not a Connors rule.")
+    def colour_status(value):
+        palette={"GREEN":"background-color: #166534; color: #ffffff; font-weight: bold","AMBER":"background-color: #92400e; color: #ffffff; font-weight: bold","RED":"background-color: #991b1b; color: #ffffff; font-weight: bold"}
+        return palette.get(str(value).split(" ")[0],"background-color: #475569; color: #ffffff")
+    frame=pd.DataFrame(rows)
+    frame["_order"]=frame["Setup"].str.split().str[0].map({"GREEN":0,"AMBER":1,"RED":2}).fillna(3)
+    frame=frame.sort_values("_order").drop(columns="_order")
+    for row in frame.to_dict("records"):
+        if str(row["Setup"]).startswith("GREEN"):
+            st.success(f'{row["Share"]} — Buying setup | RSI(2): {row["RSI(2)"]:.2f}' + (" — Extremely oversold" if row["RSI(2)"]<5 else ""))
+    st.dataframe(frame.style.applymap(colour_status,subset=["Setup"]),hide_index=True,use_container_width=True)
     st.caption("Backtest: confirmed close signal, next open entry; first close above five-day average, next open exit. Non-overlapping trades per share. Adjusted historical prices; cost assumption excludes FX movements and taxes. Target-hit statistics measure subsequent highs independently of the original exit; not realised returns. Incomplete final trades are excluded from completed-trade statistics. No stop-loss in baseline, so losses can be large. Current watchlist introduces selection bias.")
     if details:
         t=st.selectbox("Inspect historical trades",list(details),key="rsi_detail")
