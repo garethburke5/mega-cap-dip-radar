@@ -13,8 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 UK = ZoneInfo("Europe/London")
 NY = ZoneInfo("America/New_York")
-TICKERS = ["BARC.L","AVGO","NVDA","GOOGL","TSLA","AMZN","META","QCOM","APP","BAC","IBM","INTC","ARM","MSTR","RKLB","SOFI","PLTR","BA","SPCX","DKS"]
-TECH = "AVGO, NVDA, GOOGL, TSLA, AMZN, META, QCOM, APP, IBM, INTC, ARM, PLTR"
+TICKERS = ["MSFT","BARC.L","AVGO","NVDA","GOOGL","TSLA","AMZN","META","QCOM","APP","BAC","IBM","INTC","ARM","MSTR","RKLB","SOFI","PLTR","BA","SPCX","DKS"]
+TECH = "MSFT, AVGO, NVDA, GOOGL, TSLA, AMZN, META, QCOM, APP, IBM, INTC, ARM, PLTR"
 BANKS = "BARC.L, BAC, SOFI"
 FEED = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
 NEXT = "https://nfs.faireconomy.media/ff_calendar_nextweek.json"
