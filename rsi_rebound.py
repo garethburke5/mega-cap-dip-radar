@@ -115,6 +115,28 @@ def live_table(histories,threshold):
         rows.append(row)
     return pd.DataFrame(rows)
 
+def render_signal_table(frame, columns):
+    # Native HTML, independent of Streamlit's dataframe styling support.
+    from html import escape
+    palette={"GREEN":("#166534","🟢"),"AMBER":("#92400e","🟠"),"RED":("#991b1b","🔴"),"GREY":("#475569","⚪")}
+    headers="".join("<th style='padding:9px;text-align:left'>"+escape(str(c))+"</th>" for c in columns)
+    body=[]
+    for _,row in frame.iterrows():
+        cells=[]
+        for c in columns:
+            v=row.get(c)
+            label="—" if pd.isna(v) else str(v)
+            key=label.split(" ")[0]
+            if c in ("Setup","Live daily status","Hourly status"):
+                bg,emoji=palette.get(key,palette["GREY"])
+                label=emoji+" "+label
+                style=f"background-color:{bg};color:#ffffff;font-weight:700;border:2px solid transparent;"
+            else:
+                style=""
+            cells.append(f"<td style='padding:9px;{style}'>{escape(label)}</td>")
+        body.append("<tr>"+"".join(cells)+"</tr>")
+    st.markdown("<div style='overflow-x:auto'><table style='width:100%;border-collapse:separate;border-spacing:3px'><thead><tr>"+headers+"</tr></thead><tbody>"+"".join(body)+"</tbody></table></div>",unsafe_allow_html=True)
+
 def render_rsi():
     st.header("RSI(2) rebound scanner")
     st.caption("Separate from rock-bottom strategy. Daily confirmed RSI(2), not RSI(14) or composite ConnorsRSI. Above 200-day average and RSI below 10 qualifies; below 5 is more extreme. Latest completed prior-date bar only.")
@@ -150,12 +172,16 @@ def render_rsi():
     for row in frame.to_dict("records"):
         if str(row["Setup"]).startswith("GREEN"):
             st.success(f'{row["Share"]} — Buying setup | RSI(2): {row["RSI(2)"]:.2f}' + (" — Extremely oversold" if row["RSI(2)"]<5 else ""))
-    st.dataframe(frame.style.applymap(colour_status,subset=["Setup"]),hide_index=True,use_container_width=True)
+    render_signal_table(frame,["Share","RSI(2)","Setup","As of","200-day average"])
+    with st.expander("Full daily readings and backtest statistics"):
+        st.dataframe(frame,hide_index=True,use_container_width=True)
     st.subheader("Live and hourly early warnings")
     st.caption("Yahoo Finance quotes, cached for 60 seconds; actual exchange delay may be longer. Click refresh to rerun. Extended-hours quotes are provisional, not confirmed daily signals. Hourly RSI uses completed regular-session bars and the daily trend filter; it is not a tested Connors entry rule. Quotes older than 25 minutes are grey.")
     st.button("Refresh RSI readings",key="rsi_refresh")
     live=live_table(results,threshold)
-    st.dataframe(live.style.applymap(colour_status,subset=["Live daily status","Hourly status"]),hide_index=True,use_container_width=True)
+    render_signal_table(live,["Share","Live daily RSI","Live daily status","Hourly RSI","Hourly status","Quote time (UK)","Quote age min"])
+    with st.expander("Full intraday readings"):
+        st.dataframe(live,hide_index=True,use_container_width=True)
     st.caption("Backtest: confirmed close signal, next open entry; first close above five-day average, next open exit. Non-overlapping trades per share. Adjusted historical prices; cost assumption excludes FX movements and taxes. Target-hit statistics measure subsequent highs independently of the original exit; not realised returns. Incomplete final trades are excluded from completed-trade statistics. No stop-loss in baseline, so losses can be large. Current watchlist introduces selection bias.")
     if details:
         t=st.selectbox("Inspect historical trades",list(details),key="rsi_detail")
