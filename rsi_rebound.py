@@ -1,0 +1,90 @@
+import streamlit as st
+import pandas as pd
+import numpy as np
+import yfinance as yf
+from concurrent.futures import ThreadPoolExecutor
+
+TICKERS = ["MSFT","NVDA","AAPL","AVGO","GOOGL","AMZN","META","QCOM","BAC","BARC.L"]
+
+def indicators(d):
+    d=d.copy().dropna(subset=["Open","High","Low","Close"])
+    c=d.Close
+    delta=c.diff()
+    def smooth(x):
+        a=x.to_numpy(dtype=float)
+        out=np.full(len(a),np.nan)
+        if len(a)>2:
+            out[2]=np.mean(a[1:3])
+            for i in range(3,len(a)): out[i]=(out[i-1]+a[i])/2
+        return pd.Series(out,index=x.index)
+    u=smooth(delta.clip(lower=0)); v=smooth(-delta.clip(upper=0))
+    d["RSI"]=100*u/(u+v)
+    d.loc[(u==0)&(v==0),"RSI"]=50
+    d["SMA200"]=c.rolling(200).mean()
+    d["SMA5"]=c.rolling(5).mean()
+    return d
+
+def test(d, threshold, cost):
+    trades=[]; i=199
+    while i<len(d)-1:
+        s=d.iloc[i]
+        if s.RSI<threshold and s.Close>s.SMA200:
+            entry=i+1; price=d.Open.iloc[entry]
+            j=entry
+            while j<len(d)-1 and not d.Close.iloc[j]>d.SMA5.iloc[j]: j+=1
+            if j>=len(d)-1: break
+            end=j+1
+            ret=100*(d.Open.iloc[end]/price-1)-cost
+            row={"Signal":str(d.index[i].date()),"Entry":str(d.index[entry].date()),"Exit":str(d.index[end].date()),"Return %":ret,"Days":end-entry,"Worst excursion %":100*(d.Low.iloc[entry:end].min()/price-1)}
+            for n in (5,10,20):
+                window=d.High.iloc[entry:entry+n]
+                for target in (2,3,5):
+                    row[f"{target}% in {n}d"]=float(window.max()/price-1>=target/100) if len(window)==n else np.nan
+            trades.append(row); i=end
+        else: i+=1
+    return pd.DataFrame(trades)
+
+@st.cache_data(ttl=1800)
+def load(t):
+    try:
+        h=yf.Ticker(t).history(period="10y",auto_adjust=True)
+        if len(h)<200: return None,None
+        # Conservative: exclude today's bar, which may still be forming.
+        tz="Europe/London" if t.endswith(".L") else "America/New_York"
+        today=pd.Timestamp.now(tz=tz).date()
+        h=h[h.index.date<today]
+        return indicators(h),None
+    except Exception as e: return None,str(e)
+
+def render_rsi():
+    st.header("RSI(2) rebound scanner")
+    st.caption("Separate from rock-bottom strategy. Daily confirmed RSI(2), not RSI(14) or composite ConnorsRSI. Above 200-day average and RSI below 10 qualifies; below 5 is more extreme. Latest completed prior-date bar only.")
+    threshold=st.radio("Entry threshold",[10,5,2],horizontal=True,key="rsi_threshold")
+    cost=st.number_input("Assumed round-trip cost (%)",min_value=0.0,max_value=5.0,value=0.30,step=0.05,key="rsi_cost")
+    with st.spinner("Calculating ten-year stock histories"):
+        with ThreadPoolExecutor(max_workers=5) as pool: results=list(pool.map(load,TICKERS))
+    rows=[]; details={}
+    for t,(d,error) in zip(TICKERS,results):
+        if d is None or len(d)<200:
+            rows.append({"Share":t,"Setup":"Data unavailable"}); continue
+        s=d.iloc[-1]; prev=d.iloc[-2]
+        age=(pd.Timestamp.now(tz="UTC").date()-d.index[-1].date()).days
+        valid=pd.notna(s.RSI) and pd.notna(s.SMA200)
+        active=valid and s.Close>s.SMA200 and s.RSI<threshold
+        label="QUALIFIES - inspect news" if active else ("Below long-term trend" if s.Close<=s.SMA200 else "No entry signal")
+        if not valid or age>4: label="Stale or incomplete data"
+        b=test(d,threshold,cost); details[t]=b
+        row={"Share":t,"As of":str(d.index[-1].date()),"Close":round(s.Close,2),"RSI(2)":round(s.RSI,2),"200-day average":round(s.SMA200,2),"Setup":label,"Trades":len(b)}
+        if len(b):
+            r=b["Return %"]; row.update({"Win %":round(100*(r>0).mean(),1),"Mean net %":round(r.mean(),2),"Worst trade %":round(r.min(),2),"Median days":float(b.Days.median()),"3% in 10d %":round(100*b["3% in 10d"].mean(),1)})
+        rows.append(row)
+    st.dataframe(pd.DataFrame(rows),hide_index=True,use_container_width=True)
+    st.caption("Backtest: confirmed close signal, next open entry; first close above five-day average, next open exit. Non-overlapping trades per share. Adjusted historical prices; cost assumption excludes FX movements and taxes. Target-hit statistics measure subsequent highs independently of the original exit; not realised returns. No stop-loss in baseline, so losses can be large. Current watchlist introduces selection bias.")
+    if details:
+        t=st.selectbox("Inspect historical trades",list(details),key="rsi_detail")
+        b=details[t]
+        if len(b):
+            st.dataframe(b.tail(20).round(2),hide_index=True,use_container_width=True)
+            st.dataframe(pd.DataFrame([{"Target":f"{p}%","5 days":100*b[f"{p}% in 5d"].mean(),"10 days":100*b[f"{p}% in 10d"].mean(),"20 days":100*b[f"{p}% in 20d"].mean()} for p in (2,3,5)]).round(1),hide_index=True)
+        else: st.info("No completed trades.")
+    st.caption("A qualifying technical setup is not a buy recommendation. Verify earnings, material news and actual executable price.")
