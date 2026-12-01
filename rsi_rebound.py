@@ -58,6 +58,63 @@ def load(t):
         return indicators(h),None
     except Exception as e: return None,str(e)
 
+@st.cache_data(ttl=60)
+def intraday(t):
+    try:
+        obj=yf.Ticker(t)
+        regular=obj.history(period="1mo",interval="60m",auto_adjust=True,prepost=False)
+        quotes=obj.history(period="5d",interval="1m",auto_adjust=True,prepost=True)
+        if quotes.empty: return None,None
+        return regular,quotes.dropna(subset=["Close"])
+    except Exception:
+        return None,None
+
+def live_status(rsi, price, average, threshold):
+    if not all(np.isfinite(x) for x in (rsi,price,average)): return "GREY — unavailable"
+    if price<=average: return "RED — below daily trend"
+    if rsi<threshold: return "GREEN — provisional setup"
+    if rsi<20: return "AMBER — approaching"
+    return "RED — no setup"
+
+def live_table(histories,threshold):
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        feeds=list(pool.map(intraday,TICKERS))
+    rows=[]
+    now=pd.Timestamp.now(tz="UTC")
+    for t,(d,_),(hourly,q) in zip(TICKERS,histories,feeds):
+        row={"Share":t,"Live daily status":"GREY — unavailable","Hourly status":"GREY — unavailable"}
+        if d is None or q is None or q.empty or len(d)<200:
+            rows.append(row); continue
+        stamp=q.index[-1]
+        if stamp.tzinfo is None:
+            rows.append(row); continue
+        price=float(q.Close.iloc[-1])
+        age=(now-stamp.tz_convert("UTC")).total_seconds()/60
+        row.update({"Latest price":round(price,2),"Quote time (UK)":stamp.tz_convert("Europe/London").strftime("%Y-%m-%d %H:%M %Z"),"Quote age min":round(age,1)})
+        tz="Europe/London" if t.endswith(".L") else "America/New_York"
+        local=stamp.tz_convert(tz)
+        day=local.date()
+        # Never append an older quote or a second bar for the same date.
+        base=d[d.index.date<day]
+        if len(base)>=200 and day>=d.index[-1].date():
+            bar=pd.DataFrame({k:[price] for k in ["Open","High","Low","Close"]},index=[pd.Timestamp(day,tz=tz)])
+            combined=indicators(pd.concat([base,bar]))
+            last=combined.iloc[-1]
+            row["Live daily RSI"]=round(last.RSI,2)
+            row["Live daily status"]=live_status(last.RSI,price,last.SMA200,threshold) if 0<=age<=25 else "GREY — stale quote"
+            row["Session"]=("Extended hours" if not t.endswith(".L") and (local.hour*60+local.minute<570 or local.hour*60+local.minute>=960) else "Regular-hours estimate")
+        if hourly is not None and len(hourly)>3 and hourly.index.tz is not None:
+            # Exclude the still-forming hourly candle.
+            complete=hourly[hourly.index.tz_convert("UTC")+pd.Timedelta(hours=1)<=now]
+            if len(complete)>3:
+                h=indicators(complete).iloc[-1]
+                hs=complete.index[-1].tz_convert("UTC")+pd.Timedelta(hours=1)
+                row["Hourly RSI"]=round(h.RSI,2)
+                row["Hourly bar end (UK)"]=hs.tz_convert("Europe/London").strftime("%Y-%m-%d %H:%M")
+                row["Hourly status"]=live_status(h.RSI,price,d.SMA200.iloc[-1],threshold) if 0<=age<=25 and (now-hs).total_seconds()<=7200 else "GREY — stale bar or quote"
+        rows.append(row)
+    return pd.DataFrame(rows)
+
 def render_rsi():
     st.header("RSI(2) rebound scanner")
     st.caption("Separate from rock-bottom strategy. Daily confirmed RSI(2), not RSI(14) or composite ConnorsRSI. Above 200-day average and RSI below 10 qualifies; below 5 is more extreme. Latest completed prior-date bar only.")
@@ -94,6 +151,11 @@ def render_rsi():
         if str(row["Setup"]).startswith("GREEN"):
             st.success(f'{row["Share"]} — Buying setup | RSI(2): {row["RSI(2)"]:.2f}' + (" — Extremely oversold" if row["RSI(2)"]<5 else ""))
     st.dataframe(frame.style.applymap(colour_status,subset=["Setup"]),hide_index=True,use_container_width=True)
+    st.subheader("Live and hourly early warnings")
+    st.caption("Yahoo Finance quotes, cached for 60 seconds; actual exchange delay may be longer. Click refresh to rerun. Extended-hours quotes are provisional, not confirmed daily signals. Hourly RSI uses completed regular-session bars and the daily trend filter; it is not a tested Connors entry rule. Quotes older than 25 minutes are grey.")
+    st.button("Refresh RSI readings",key="rsi_refresh")
+    live=live_table(results,threshold)
+    st.dataframe(live.style.applymap(colour_status,subset=["Live daily status","Hourly status"]),hide_index=True,use_container_width=True)
     st.caption("Backtest: confirmed close signal, next open entry; first close above five-day average, next open exit. Non-overlapping trades per share. Adjusted historical prices; cost assumption excludes FX movements and taxes. Target-hit statistics measure subsequent highs independently of the original exit; not realised returns. Incomplete final trades are excluded from completed-trade statistics. No stop-loss in baseline, so losses can be large. Current watchlist introduces selection bias.")
     if details:
         t=st.selectbox("Inspect historical trades",list(details),key="rsi_detail")
