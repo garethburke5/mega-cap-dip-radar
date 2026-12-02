@@ -28,10 +28,13 @@ if "market_catalysts" in sys.modules:
 
 exec(compile(source, "share_sniper_core.py", "exec"), globals(), globals())
 
-# Evidence dashboard, after existing page configuration and radar.
-from market_intelligence import render_intelligence
-render_intelligence()
-
 import rsi_rebound
 importlib.reload(rsi_rebound)
 rsi_rebound.render_rsi()
+
+# Market context follows all stock scanners and analysis.
+from market_intelligence import render_intelligence
+render_intelligence()
+from market_catalysts import render_catalysts
+with st.expander("Upcoming market catalysts · next 30 days", expanded=True):
+    render_catalysts()
