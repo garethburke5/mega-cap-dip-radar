@@ -988,6 +988,17 @@ def rock_bottom_signal(price, cfg):
         return "AMBER", "APPROACHING", "#B26A00", "#FFF4D6"
     return "RED", "NOWHERE NEAR TARGET", "#B42318", "#FDECEC"
 
+def annual_low_snapshot(history, price):
+    # Use the same adjusted price basis as the displayed quote, over 52 calendar weeks.
+    cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - pd.Timedelta(weeks=52)
+    dates = pd.DatetimeIndex(history.index).tz_localize(None)
+    lows = history.loc[dates >= cutoff, "Low"].dropna() if "Low" in history else pd.Series(dtype=float)
+    lows = lows[lows > 0]
+    full_year = len(dates) > 0 and dates.min() <= cutoff + pd.Timedelta(days=7)
+    year_low = min(float(lows.min()), price) if full_year and not lows.empty and price > 0 else None
+    above_low = (price / year_low - 1) * 100 if year_low else None
+    return year_low, above_low
+
 def rock_bottom_snapshot(ticker, cfg):
     df = load_price(ticker, 1)
     if df.empty: return None
@@ -1007,7 +1018,9 @@ def rock_bottom_snapshot(ticker, cfg):
     else: status = "IGNORE FOR NOW"
     distance=(price/cfg["action_price"]-1)*100
     signal, signal_text, signal_colour, signal_bg = rock_bottom_signal(price, cfg)
+    year_low, above_low = annual_low_snapshot(df, price)
     return {"ticker":ticker,"name":cfg["name"],"price":price,"direction":direction,
+            "year_low":year_low,"above_low":above_low,
             "status":status,"distance":distance,"cfg":cfg,
             "signal":signal,"signal_text":signal_text,"signal_colour":signal_colour,"signal_bg":signal_bg}
 
@@ -1101,15 +1114,7 @@ if stocks:
         rank_order = {"GREEN": 0, "AMBER": 1, "RED": 2}.get(sig, 3)
         zone_hi = zone[1] if zone else None
         distance = ((price / zone_hi) - 1) * 100 if zone_hi else None
-        # Use the same adjusted price basis as the displayed quote, over 52 calendar weeks.
-        history = x["df"]
-        cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - pd.Timedelta(weeks=52)
-        dates = pd.DatetimeIndex(history.index).tz_localize(None)
-        lows = history.loc[dates >= cutoff, "Low"].dropna() if "Low" in history else pd.Series(dtype=float)
-        lows = lows[lows > 0]
-        full_year = len(dates) > 0 and dates.min() <= cutoff + pd.Timedelta(days=7)
-        year_low = min(float(lows.min()), price) if full_year and not lows.empty and price > 0 else None
-        above_low = (price / year_low - 1) * 100 if year_low else None
+        year_low, above_low = annual_low_snapshot(x["df"], price)
         ranked.append({
             "ticker": t,
             "company": COMPANY_NAMES.get(t, t),
@@ -1168,13 +1173,15 @@ st.caption("Special situations we only want at unusually low prices.")
 
 for rb in rock_bottom_rows:
     cfg = rb["cfg"]
+    low_pct = f"{rb['above_low']:.1f}% above low" if rb["above_low"] is not None else "N/A"
+    low_price = display_price(rb["ticker"], rb["year_low"]) if rb["year_low"] is not None else "Unavailable"
     distance_text = (
         f"{abs(rb['distance']):.1f}% below action price"
         if rb["distance"] < 0
         else f"{rb['distance']:.1f}% above action price"
     )
     st.markdown(
-        f"""<div style="display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);
+        f"""<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));color:#222;
                     gap:10px;align-items:center;border-left:8px solid {rb['signal_colour']};
                     background:{rb['signal_bg']};border-radius:10px;padding:10px 12px;margin:7px 0;">
             <div><b>{rb['name']} ({rb['ticker']})</b><br>
@@ -1183,6 +1190,7 @@ for rb in rock_bottom_rows:
                  <span style="font-size:.9rem;">Entry ${cfg['entry_low']:.0f}–${cfg['entry_high']:.0f}</span></div>
             <div><span style="font-size:.92rem;">{distance_text}</span><br>
                  <span style="font-size:.86rem;color:#555;">{rb['direction']}</span></div>
+            <div><span style="font-size:.82rem;color:#444;">52-week low</span><br><b style="font-size:1.05rem;">{low_pct}</b><br><span style="font-size:.86rem;">Low: {low_price}</span></div>
         </div>""",
         unsafe_allow_html=True,
     )
