@@ -1021,9 +1021,6 @@ for _ticker,_cfg in ROCK_BOTTOM.items():
 st.title("🎯 Share Sniper")
 st.caption("Find large, established shares with meaningful corrections and target the rebound — without forcing a trade every day.")
 
-from market_catalysts import render_catalysts
-with st.expander("Upcoming market catalysts · next 30 days", expanded=True):
-    render_catalysts()
 
 
 # ---------- VISUAL HIERARCHY ----------
@@ -1104,6 +1101,15 @@ if stocks:
         rank_order = {"GREEN": 0, "AMBER": 1, "RED": 2}.get(sig, 3)
         zone_hi = zone[1] if zone else None
         distance = ((price / zone_hi) - 1) * 100 if zone_hi else None
+        # Use the same adjusted price basis as the displayed quote, over 52 calendar weeks.
+        history = x["df"]
+        cutoff = pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - pd.Timedelta(weeks=52)
+        dates = pd.DatetimeIndex(history.index).tz_localize(None)
+        lows = history.loc[dates >= cutoff, "Low"].dropna() if "Low" in history else pd.Series(dtype=float)
+        lows = lows[lows > 0]
+        full_year = len(dates) > 0 and dates.min() <= cutoff + pd.Timedelta(days=7)
+        year_low = min(float(lows.min()), price) if full_year and not lows.empty and price > 0 else None
+        above_low = (price / year_low - 1) * 100 if year_low else None
         ranked.append({
             "ticker": t,
             "company": COMPANY_NAMES.get(t, t),
@@ -1114,6 +1120,8 @@ if stocks:
             "signal_bg": sig_bg,
             "target": target,
             "distance": distance,
+            "year_low": year_low,
+            "above_low": above_low,
             "entry_score": snap["entry_score"],
             "verdict": snap["verdict"],
         })
@@ -1127,6 +1135,7 @@ if stocks:
     st.markdown('<div class="sniper-section-heading">Today</div>', unsafe_allow_html=True)
     st.caption("Start here. Green deserves attention now, amber is approaching, red is not worth your time yet. Open Deep Analysis for the full reasoning.")
 
+    st.caption("52-week low: lowest adjusted intraday price over the last 52 calendar weeks. Percentage above low is separate from distance to target. N/A means insufficient history.")
     for row in ranked:
         dist_text = ""
         if row["distance"] is not None:
@@ -1135,8 +1144,10 @@ if stocks:
             else:
                 dist_text = f"{abs(row['distance']):.1f}% inside/below target"
         target_text = f"Target {row['target']}" if row["target"] else "Target unavailable"
+        low_pct = f"{row['above_low']:.1f}% above low" if row["above_low"] is not None else "N/A"
+        low_price = display_price(row["ticker"], row["year_low"]) if row["year_low"] is not None else "Unavailable"
         st.markdown(
-            f"""<div style="display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);
+            f"""<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));color:#222;
                         gap:10px;align-items:center;border-left:8px solid {row['signal_colour']};
                         background:{row['signal_bg']};border-radius:10px;padding:10px 12px;margin:7px 0;">
                 <div><b>{row['company']} ({row['ticker']})</b><br>
@@ -1145,6 +1156,7 @@ if stocks:
                      <span style="font-size:.9rem;">{target_text}</span></div>
                 <div><span style="font-size:.92rem;">{dist_text}</span><br>
                      <span style="font-size:.86rem;color:#555;">Score {row['entry_score']}/100</span></div>
+                <div><span style="font-size:.82rem;color:#444;">52-week low</span><br><b style="font-size:1.05rem;">{low_pct}</b><br><span style="font-size:.86rem;">Low: {low_price}</span></div>
             </div>""",
             unsafe_allow_html=True,
         )
