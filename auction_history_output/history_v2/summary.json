@@ -1,26 +1,26 @@
 {
   "schema_version": 2,
-  "generated_at": "2026-12-09T02:36:59.630604+00:00",
+  "generated_at": "2026-12-10T06:52:30.590439+00:00",
   "sources": {
     "Allsop Commercial": 13792,
-    "Savills": 3519,
+    "Savills": 3639,
     "Strettons": 0,
     "Auction House Shared Platform": 0,
     "Auction House London": 461
   },
   "events_by_source": {
     "Auction House London": 461,
-    "Savills": 3519,
+    "Savills": 3639,
     "Allsop Commercial": 13792
   },
-  "source_rows": 17772,
-  "accepted_events": 17772,
-  "unique_event_ids": 17772,
+  "source_rows": 17892,
+  "accepted_events": 17892,
+  "unique_event_ids": 17892,
   "rejected": 0,
-  "postcodes_indexed": 11434,
-  "events_with_sale_price": 8744,
-  "events_with_listing_evidence": 17772,
-  "source_rows_accounted_for": 17772,
+  "postcodes_indexed": 11472,
+  "events_with_sale_price": 8787,
+  "events_with_listing_evidence": 17892,
+  "source_rows_accounted_for": 17892,
   "idempotency_ok": true,
   "evidence_coverage_pct": 100.0
 }
