@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T08:50:21.558493+00:00",
+  "updated_at": "2026-12-27T16:10:01.239286+00:00",
   "sources": {
     "Allsop Commercial": {
       "status": "CAUGHT UP",
@@ -10,7 +10,7 @@
       "failures": [],
       "auctions_completed": 100,
       "lots_captured": 13792,
-      "last_run_started": "2026-12-27T08:48:54.561821+00:00",
+      "last_run_started": "2026-12-27T16:08:39.338401+00:00",
       "ingestion_method": "Allsop /api/search JSON",
       "completed_auction_ids": [
         "01b61362-e952-11ef-b1ea-0242ac110002",
@@ -190,7 +190,7 @@
         ]
       },
       "remaining_auctions": 0,
-      "last_run_completed": "2026-12-27T08:48:54.561885+00:00"
+      "last_run_completed": "2026-12-27T16:08:39.338485+00:00"
     },
     "Savills": {
       "status": "BACKFILLING",
@@ -425,7 +425,7 @@
         "catalogue_filter": "property_type-253"
       },
       "last_success": "2026-12-10T06:51:13.562495+00:00",
-      "last_run_completed": "2026-12-27T08:49:05.696017+00:00",
+      "last_run_completed": "2026-12-27T16:08:47.978813+00:00",
       "evidence_policy": "exact lot URL + auction page + exact filtered commercial catalogue result page"
     },
     "Strettons": {
@@ -438,12 +438,6 @@
       "remaining_discovered_auctions": null,
       "completed_auction_ids": [],
       "failures": [
-        {
-          "auction_id": null,
-          "url": "https://www.strettons.co.uk/auctions/past-auctions/",
-          "error": "archive discovery returned zero past-auction events",
-          "at": "2026-12-14T05:02:36.417120+00:00"
-        },
         {
           "auction_id": null,
           "url": "https://www.strettons.co.uk/auctions/past-auctions/",
@@ -737,6 +731,12 @@
           "url": "https://www.strettons.co.uk/auctions/past-auctions/",
           "error": "archive discovery returned zero past-auction events",
           "at": "2026-12-27T08:49:12.422823+00:00"
+        },
+        {
+          "auction_id": null,
+          "url": "https://www.strettons.co.uk/auctions/past-auctions/",
+          "error": "archive discovery returned zero past-auction events",
+          "at": "2026-12-27T16:08:53.827085+00:00"
         }
       ],
       "discovery": {
@@ -760,7 +760,7 @@
       "evidence_policy": "exact Strettons lot URL where available + exact past-auction result page",
       "last_auction": null,
       "last_success": null,
-      "last_run_completed": "2026-12-27T08:49:12.423038+00:00"
+      "last_run_completed": "2026-12-27T16:08:53.827306+00:00"
     },
     "Auction House Shared Platform": {
       "status": "DEGRADED",
@@ -11542,14 +11542,38 @@
           "url": "https://www.auctionhouse.co.uk/southwest/auction/past-auctions",
           "error": "RuntimeError('past-auctions page returned zero exact lot links')",
           "at": "2026-12-27T08:50:20.944491+00:00"
+        },
+        {
+          "key": "westyorkshire:1",
+          "url": "https://www.auctionhouse.co.uk/westyorkshire/auction/past-auctions",
+          "error": "RuntimeError('past-auctions page returned zero exact lot links')",
+          "at": "2026-12-27T16:09:09.655423+00:00"
+        },
+        {
+          "key": "eastanglia:1",
+          "url": "https://www.auctionhouse.co.uk/eastanglia/auction/past-auctions",
+          "error": "RuntimeError('past-auctions page returned zero exact lot links')",
+          "at": "2026-12-27T16:09:28.707741+00:00"
+        },
+        {
+          "key": "sussexandhampshire:1",
+          "url": "https://www.auctionhouse.co.uk/sussexandhampshire/auction/past-auctions",
+          "error": "RuntimeError('past-auctions page returned zero exact lot links')",
+          "at": "2026-12-27T16:09:44.973388+00:00"
+        },
+        {
+          "key": "southwest:1",
+          "url": "https://www.auctionhouse.co.uk/southwest/auction/past-auctions",
+          "error": "RuntimeError('past-auctions page returned zero exact lot links')",
+          "at": "2026-12-27T16:10:00.399021+00:00"
         }
       ],
       "regions_completed": [],
       "ingestion_method": "Auction House /auction/past-auctions exact lot pages",
-      "last_run_started": "2026-12-27T08:49:12.634404+00:00",
+      "last_run_started": "2026-12-27T16:08:54.023297+00:00",
       "last_run_added": 0,
       "last_run_failures": 4,
-      "last_run_completed": "2026-12-27T08:50:20.944742+00:00"
+      "last_run_completed": "2026-12-27T16:10:00.399396+00:00"
     },
     "Auction House London": {
       "status": "CAUGHT_UP",
@@ -11577,7 +11601,7 @@
       ],
       "failures": [],
       "ingestion_method": "server-rendered /past-auctions + exact /lot pages",
-      "last_run_started": "2026-12-27T08:50:21.126023+00:00",
+      "last_run_started": "2026-12-27T16:10:00.569949+00:00",
       "auctions_discovered": 17,
       "last_success": "2026-12-02T04:28:29.404867+00:00",
       "last_auction": {
@@ -11590,7 +11614,7 @@
       "remaining_auctions": 0,
       "last_run_added": 0,
       "last_run_failures": 0,
-      "last_run_completed": "2026-12-27T08:50:21.558476+00:00",
+      "last_run_completed": "2026-12-27T16:10:01.239271+00:00",
       "earliest_archive_month": "2026-01",
       "latest_month_seen": "2026-12",
       "earliest_month_reached": "2026-01",
